@@ -1,0 +1,6 @@
+{
+  "name": "New Year Letter for Mi Nina",
+  "description": "An interactive New Year letter, wax-sealed envelope, spinning spiral galaxy, and glowing portrait reveal made for Mi Nina.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
