@@ -450,14 +450,15 @@ export default function App() {
 
       if (wasCancelled || chunks.length === 0) return;
 
-      const finalType = mimeType || recorder.mimeType || 'video/webm';
+      const finalType = recorder.mimeType || mimeType || 'video/webm';
+      const finalExt = finalType.toLowerCase().includes('mp4') ? 'mp4' : ext;
       const blob = new Blob(chunks, { type: finalType });
       const url = URL.createObjectURL(blob);
       const safeName =
         (configRef.current.recipientName || 'Mi-Nina')
           .replace(/[^a-z0-9]+/gi, '-')
           .replace(/^-|-$/g, '') || 'Mi-Nina';
-      const filename = `${safeName}-New-Year-2027.${ext}`;
+      const filename = `${safeName}-New-Year-2027.${finalExt}`;
 
       setExportResult({ url, filename, mimeType: finalType });
       triggerDownload(url, filename);
@@ -478,7 +479,8 @@ export default function App() {
     setPhase('intro');
     sceneRef.current?.setPhase('intro');
 
-    recorder.start(250);
+    // Larger timeslice produces cleaner MP4 container headers & duration metadata
+    recorder.start(1000);
   }, [exportResult, stopExportCleanup]);
 
   const handleSaveConfig = useCallback((next: LetterConfig) => {
@@ -1044,7 +1046,9 @@ export default function App() {
           <div className="liquid-glass pointer-events-auto flex items-center gap-4 rounded-full px-6 py-2">
             <Check className="h-4 w-4 shrink-0 text-[#ef233c]" />
             <span className="text-role-meta whitespace-nowrap text-white">
-              Video saved
+              {exportResult.filename.endsWith('.mp4')
+                ? 'MP4 video saved'
+                : 'Video saved (WebM — MP4 not supported in this browser)'}
             </span>
             <button
               type="button"

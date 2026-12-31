@@ -753,12 +753,15 @@ export function drawCompositeFrame(
 
 export function pickSupportedMimeType(): { mimeType: string; ext: string } {
   const candidates = [
-    // VP9/VP8 + Opus WebM muxes audio + full trailing frames reliably across Chromium & Firefox
+    // Prefer real native MP4 (H.264 + AAC) across Chrome, Edge, and Safari
+    { mimeType: 'video/mp4;codecs=avc1.42E01E,mp4a.40.2', ext: 'mp4' },
+    { mimeType: 'video/mp4;codecs=avc1.4d002a,mp4a.40.2', ext: 'mp4' },
+    { mimeType: 'video/mp4;codecs=avc1.640028,mp4a.40.2', ext: 'mp4' },
+    { mimeType: 'video/mp4;codecs=avc1,mp4a.40.2', ext: 'mp4' },
+    { mimeType: 'video/mp4', ext: 'mp4' },
+    // Fallback only if browser has no native MP4 MediaRecorder support
     { mimeType: 'video/webm;codecs=vp9,opus', ext: 'webm' },
     { mimeType: 'video/webm;codecs=vp8,opus', ext: 'webm' },
-    // Safari picks native H.264/AAC MP4
-    { mimeType: 'video/mp4;codecs=avc1.42E01E,mp4a.40.2', ext: 'mp4' },
-    { mimeType: 'video/mp4', ext: 'mp4' },
     { mimeType: 'video/webm', ext: 'webm' },
   ];
   for (const c of candidates) {
