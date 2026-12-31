@@ -473,32 +473,30 @@ export function createNewYearScene(
     scene.add(sideWhiteStrip);
   }
 
-  // --- VOLUMETRIC BACKGROUND AMBIENT LIGHT PLANES (so layered glass visibly refracts light) ---
-  const crimsonOrbTex = makeAmbientOrbTexture('rgba(235, 24, 58, 0.42)', 'rgba(110, 10, 28, 0.20)');
-  const whiteOrbTex = makeAmbientOrbTexture('rgba(248, 248, 252, 0.28)', 'rgba(180, 180, 195, 0.12)');
+  // --- VOLUMETRIC BACKGROUND AMBIENT LIGHT PLANES (subtle glow so obsidian backdrop stays rich) ---
+  const crimsonOrbTex = makeAmbientOrbTexture('rgba(210, 20, 52, 0.22)', 'rgba(90, 8, 22, 0.09)');
+  const whiteOrbTex = makeAmbientOrbTexture('rgba(240, 240, 246, 0.13)', 'rgba(150, 150, 168, 0.05)');
   const orbGeo = new THREE.PlaneGeometry(11, 11);
 
-  const crimsonOrb = new THREE.Mesh(
-    orbGeo,
-    new THREE.MeshBasicMaterial({
-      map: crimsonOrbTex,
-      transparent: true,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-    }),
-  );
+  const crimsonOrbMat = new THREE.MeshBasicMaterial({
+    map: crimsonOrbTex,
+    transparent: true,
+    opacity: 0.72,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  const crimsonOrb = new THREE.Mesh(orbGeo, crimsonOrbMat);
   crimsonOrb.position.set(-1.6, 0.2, -4.4);
   scene.add(crimsonOrb);
 
-  const whiteOrb = new THREE.Mesh(
-    orbGeo,
-    new THREE.MeshBasicMaterial({
-      map: whiteOrbTex,
-      transparent: true,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-    }),
-  );
+  const whiteOrbMat = new THREE.MeshBasicMaterial({
+    map: whiteOrbTex,
+    transparent: true,
+    opacity: 0.65,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  const whiteOrb = new THREE.Mesh(orbGeo, whiteOrbMat);
   whiteOrb.position.set(2.0, 1.1, -5.0);
   scene.add(whiteOrb);
 
@@ -1245,11 +1243,28 @@ if (uScan < 0.999) {
     smoothPointer.x = THREE.MathUtils.damp(smoothPointer.x, pointerNdc.x, 4.2, dt);
     smoothPointer.y = THREE.MathUtils.damp(smoothPointer.y, pointerNdc.y, 4.2, dt);
 
-    // Drift background ambient light orbs smoothly behind layered glass
+    // Drift background ambient light orbs smoothly and dim behind the portrait photo
     crimsonOrb.position.x = -1.6 + Math.sin(total * 0.35) * 1.1;
     crimsonOrb.position.y = 0.2 + Math.cos(total * 0.28) * 0.65;
     whiteOrb.position.x = 2.0 + Math.cos(total * 0.3) * 1.1;
     whiteOrb.position.y = 1.0 + Math.sin(total * 0.24) * 0.7;
+
+    const targetCrimsonOrbOpacity =
+      currentPhase === 'portrait' ? 0.26 : currentPhase === 'morph' ? 0.42 : 0.72;
+    const targetWhiteOrbOpacity =
+      currentPhase === 'portrait' ? 0.18 : currentPhase === 'morph' ? 0.32 : 0.65;
+    crimsonOrbMat.opacity = THREE.MathUtils.damp(
+      crimsonOrbMat.opacity,
+      targetCrimsonOrbOpacity,
+      2.6,
+      dt,
+    );
+    whiteOrbMat.opacity = THREE.MathUtils.damp(
+      whiteOrbMat.opacity,
+      targetWhiteOrbOpacity,
+      2.6,
+      dt,
+    );
 
     // Moving glint & white overhead sheen lights sliding over PBR curved lacquer & chrome
     glintLight.position.x = Math.sin(total * 0.75) * 3.1 + smoothPointer.x * 1.5;
@@ -1545,7 +1560,7 @@ if (uScan < 0.999) {
         );
       }
       posAttr.needsUpdate = true;
-      galaxyPointsMat.opacity = currentPhase === 'portrait' ? 0.24 : 0.88;
+      galaxyPointsMat.opacity = currentPhase === 'portrait' ? 0.14 : 0.88;
 
       // Update floating love-letter words & mini sealed envelopes orbiting the galaxy
       letterGalaxy.update({

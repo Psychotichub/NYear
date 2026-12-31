@@ -576,7 +576,12 @@ export default function App() {
       <div ref={canvasMountRef} className="fixed inset-0 z-0 h-full w-full" />
 
       {/* Ambient Atmospheric Background Light Orbs behind layered glass */}
-      <div aria-hidden="true" className="pointer-events-none fixed inset-0 z-10 overflow-hidden">
+      <div
+        aria-hidden="true"
+        className={`pointer-events-none fixed inset-0 z-10 overflow-hidden transition-opacity duration-1000 ${
+          phase === 'portrait' ? 'opacity-20' : phase === 'morph' ? 'opacity-45' : 'opacity-80'
+        }`}
+      >
         <div className="ambient-orb-crimson absolute -left-24 top-1/4 h-[480px] w-[480px] rounded-full blur-3xl" />
         <div className="ambient-orb-white absolute -right-24 bottom-16 h-[440px] w-[440px] rounded-full blur-3xl" />
       </div>

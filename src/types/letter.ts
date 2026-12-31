@@ -17,7 +17,7 @@ export interface LetterConfig {
   customPortraitDataUrl: string | null;
 }
 
-export const DEFAULT_PORTRAIT_URL = '/assets/mi-nina-couple.jpg';
+export const DEFAULT_PORTRAIT_URL = '/assets/aistudio/D2CCF5AB-E6A3-4399-8058-E3758336FF74_81991034.jpeg';
 export const STORAGE_KEY = 'mi_nina_new_year_letter_v4';
 
 export const DEFAULT_LETTER_CONFIG: LetterConfig = {

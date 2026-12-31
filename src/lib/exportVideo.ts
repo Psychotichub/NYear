@@ -257,13 +257,14 @@ export function drawCompositeFrame(
     ctx.drawImage(webglCanvas, sx, sy, sw, sh, 0, 0, W, H);
   }
 
-  // 2. Subtle breathing ambient background orbs (crimson + silver-white)
+  // 2. Subtle breathing ambient background orbs (quiet behind portrait photo)
+  const orbScale = phase === 'portrait' ? 0.25 : phase === 'morph' ? 0.5 : 0.65;
   ctx.save();
   ctx.globalCompositeOperation = 'screen';
   const rOrbX = W * (0.18 + Math.sin(totalElapsed * 0.35) * 0.08);
   const rOrbY = H * (0.28 + Math.cos(totalElapsed * 0.28) * 0.06);
   const redGrad = ctx.createRadialGradient(rOrbX, rOrbY, 20, rOrbX, rOrbY, 340);
-  redGrad.addColorStop(0, 'rgba(220,20,60,0.2)');
+  redGrad.addColorStop(0, `rgba(220,20,60,${0.18 * orbScale})`);
   redGrad.addColorStop(1, 'rgba(0,0,0,0)');
   ctx.fillStyle = redGrad;
   ctx.fillRect(0, 0, W, H);
@@ -271,7 +272,7 @@ export function drawCompositeFrame(
   const wOrbX = W * (0.82 + Math.cos(totalElapsed * 0.3) * 0.08);
   const wOrbY = H * (0.76 + Math.sin(totalElapsed * 0.24) * 0.06);
   const wGrad = ctx.createRadialGradient(wOrbX, wOrbY, 20, wOrbX, wOrbY, 300);
-  wGrad.addColorStop(0, 'rgba(244,244,248,0.12)');
+  wGrad.addColorStop(0, `rgba(244,244,248,${0.1 * orbScale})`);
   wGrad.addColorStop(1, 'rgba(0,0,0,0)');
   ctx.fillStyle = wGrad;
   ctx.fillRect(0, 0, W, H);
