@@ -59,6 +59,9 @@ export default function App() {
   const recorderRef = useRef<MediaRecorder | null>(null);
   const recordedChunksRef = useRef<Blob[]>([]);
   const exportCancelledRef = useRef(false);
+  const exportStoppingRef = useRef(false);
+  const exportFlushTimerRef = useRef<number | null>(null);
+  const [exportAudioMode, setExportAudioMode] = useState<'custom' | 'score' | null>(null);
 
   useEffect(() => {
     configRef.current = config;
@@ -66,12 +69,25 @@ export default function App() {
 
   const stopExportCleanup = useCallback(() => {
     exportingRef.current = false;
+    exportStoppingRef.current = false;
+    if (exportFlushTimerRef.current !== null) {
+      window.clearTimeout(exportFlushTimerRef.current);
+      exportFlushTimerRef.current = null;
+    }
+    ambientAudio.endExportAudio();
     setExportProgress(null);
+    setExportAudioMode(null);
     recorderRef.current = null;
   }, []);
 
   const handleCancelExport = useCallback(() => {
     exportCancelledRef.current = true;
+    exportStoppingRef.current = true;
+    exportingRef.current = false;
+    if (exportFlushTimerRef.current !== null) {
+      window.clearTimeout(exportFlushTimerRef.current);
+      exportFlushTimerRef.current = null;
+    }
     const rec = recorderRef.current;
     if (rec && rec.state !== 'inactive') {
       rec.stop();
@@ -106,45 +122,52 @@ export default function App() {
     }
   }, []);
 
+  const resolveStoryboard = useCallback((totalElapsed: number) => {
+    let acc = 0;
+    for (const step of STORY_TIMELINE) {
+      if (totalElapsed < acc + step.duration) {
+        return { step, stepElapsed: Math.max(0, totalElapsed - acc) };
+      }
+      acc += step.duration;
+    }
+    const last = STORY_TIMELINE[STORY_TIMELINE.length - 1];
+    return { step: last, stepElapsed: last.duration };
+  }, []);
+
+  const handleBeforeFrame = useCallback(() => {
+    if (!exportingRef.current || exportStoppingRef.current) return;
+    const totalElapsed = (performance.now() - exportStartMsRef.current) / 1000;
+    const { step } = resolveStoryboard(totalElapsed);
+    if (step.phase !== exportActivePhaseRef.current) {
+      exportActivePhaseRef.current = step.phase;
+      sceneRef.current?.setPhase(step.phase);
+      setPhase(step.phase);
+    }
+  }, [resolveStoryboard]);
+
   const handleRenderFrame = useCallback(
     (webglCanvas: HTMLCanvasElement, currentPhase: ScenePhase, phaseElapsed: number) => {
-      if (!exportingRef.current || !exportCtxRef.current) return;
+      if (!exportingRef.current || exportStoppingRef.current || !exportCtxRef.current) return;
       const now = performance.now();
       const totalElapsed = (now - exportStartMsRef.current) / 1000;
+      const { step, stepElapsed } = resolveStoryboard(totalElapsed);
 
-      // Resolve deterministic storyboard step from elapsed recording time
-      let acc = 0;
-      let targetStep = STORY_TIMELINE[STORY_TIMELINE.length - 1];
-      let stepElapsed = 0;
-      for (const step of STORY_TIMELINE) {
-        if (totalElapsed < acc + step.duration) {
-          targetStep = step;
-          stepElapsed = totalElapsed - acc;
-          break;
-        }
-        acc += step.duration;
+      if (step.phase !== exportActivePhaseRef.current) {
+        exportActivePhaseRef.current = step.phase;
+        sceneRef.current?.setPhase(step.phase);
+        setPhase(step.phase);
       }
 
-      if (targetStep.phase !== exportActivePhaseRef.current) {
-        exportActivePhaseRef.current = targetStep.phase;
-        sceneRef.current?.setPhase(targetStep.phase);
-        setPhase(targetStep.phase);
-        if (targetStep.phase === 'opening') ambientAudio.playChime('open');
-        if (targetStep.phase === 'swirl') ambientAudio.playChime('burst');
-        if (targetStep.phase === 'morph') ambientAudio.playChime('reveal');
-      }
-
-      const drawPhase =
-        targetStep.phase === currentPhase ? currentPhase : targetStep.phase;
+      const drawPhase = step.phase === currentPhase ? currentPhase : step.phase;
       const drawElapsed =
-        targetStep.phase === currentPhase ? Math.max(phaseElapsed, stepElapsed) : stepElapsed;
+        step.phase === currentPhase ? Math.max(phaseElapsed, stepElapsed) : stepElapsed;
 
       drawCompositeFrame(
         exportCtxRef.current,
         webglCanvas,
         drawPhase,
         drawElapsed,
-        totalElapsed,
+        Math.min(totalElapsed, TOTAL_EXPORT_DURATION),
         configRef.current,
       );
 
@@ -152,18 +175,45 @@ export default function App() {
       if (now - exportLastUiMsRef.current > 80) {
         exportLastUiMsRef.current = now;
         const pct = Math.min(99, Math.round((totalElapsed / TOTAL_EXPORT_DURATION) * 100));
-        setExportProgress({ percent: pct, label: targetStep.label });
+        setExportProgress({ percent: pct, label: step.label });
       }
 
       if (totalElapsed >= TOTAL_EXPORT_DURATION) {
         exportingRef.current = false;
+        exportStoppingRef.current = true;
+        setExportProgress({ percent: 100, label: 'Finishing video' });
+
+        // Guarantee one pristine final frame drawn at the exact end of the story
+        const lastStep = STORY_TIMELINE[STORY_TIMELINE.length - 1];
+        drawCompositeFrame(
+          exportCtxRef.current,
+          webglCanvas,
+          lastStep.phase,
+          lastStep.duration,
+          TOTAL_EXPORT_DURATION,
+          configRef.current,
+        );
+
         const rec = recorderRef.current;
         if (rec && rec.state !== 'inactive') {
-          rec.stop();
+          try {
+            rec.requestData();
+          } catch {
+            // Ignore if browser rejects requestData before flush
+          }
+          // Give captureStream & encoder time to encode final frame + audio tail
+          exportFlushTimerRef.current = window.setTimeout(() => {
+            exportFlushTimerRef.current = null;
+            if (rec.state !== 'inactive') {
+              rec.stop();
+            }
+          }, 260);
+        } else {
+          stopExportCleanup();
         }
       }
     },
-    [],
+    [resolveStoryboard, stopExportCleanup],
   );
 
   const callbacksRef = useRef({
@@ -171,6 +221,7 @@ export default function App() {
     onSwirlComplete: handleSwirlComplete,
     onMorphComplete: handleMorphComplete,
     onTriggerMorph: handleTriggerMorph,
+    onBeforeFrame: handleBeforeFrame,
     onFrame: handleRenderFrame,
   });
 
@@ -180,6 +231,7 @@ export default function App() {
       onSwirlComplete: handleSwirlComplete,
       onMorphComplete: handleMorphComplete,
       onTriggerMorph: handleTriggerMorph,
+      onBeforeFrame: handleBeforeFrame,
       onFrame: handleRenderFrame,
     };
   }, [
@@ -187,6 +239,7 @@ export default function App() {
     handleMorphComplete,
     handleSwirlComplete,
     handleTriggerMorph,
+    handleBeforeFrame,
     handleRenderFrame,
   ]);
 
@@ -198,6 +251,7 @@ export default function App() {
       onSwirlComplete: () => callbacksRef.current.onSwirlComplete(),
       onMorphComplete: () => callbacksRef.current.onMorphComplete(),
       onTriggerMorph: () => callbacksRef.current.onTriggerMorph(),
+      onBeforeFrame: () => callbacksRef.current.onBeforeFrame(),
       onFrame: (canvas, ph, elapsed) => callbacksRef.current.onFrame(canvas, ph, elapsed),
     });
     sceneRef.current = controller;
@@ -285,12 +339,16 @@ export default function App() {
     return () => window.clearInterval(id);
   }, [phase]);
 
-  // Clear pending letter-dissolve timeout on unmount
+  // Clear pending letter-dissolve & export-flush timeouts on unmount
   useEffect(() => {
     return () => {
       if (exitTimerRef.current !== null) {
         window.clearTimeout(exitTimerRef.current);
       }
+      if (exportFlushTimerRef.current !== null) {
+        window.clearTimeout(exportFlushTimerRef.current);
+      }
+      ambientAudio.endExportAudio();
     };
   }, []);
 
@@ -303,8 +361,8 @@ export default function App() {
     };
   }, [exportResult]);
 
-  const handleStartExport = useCallback(() => {
-    if (exportingRef.current) return;
+  const handleStartExport = useCallback(async () => {
+    if (exportingRef.current || exportStoppingRef.current) return;
     if (typeof MediaRecorder === 'undefined') {
       setExportError('Video export is not supported in this browser.');
       return;
@@ -314,6 +372,16 @@ export default function App() {
     if (exportResult?.url) {
       URL.revokeObjectURL(exportResult.url);
       setExportResult(null);
+    }
+
+    // Wait briefly for web fonts so canvas text renders crisp from frame 1
+    try {
+      await Promise.race([
+        document.fonts?.ready ?? Promise.resolve(),
+        new Promise((r) => window.setTimeout(r, 400)),
+      ]);
+    } catch {
+      // Continue safely
     }
 
     // Create dedicated 720x1280 vertical HD offscreen compositor
@@ -332,9 +400,9 @@ export default function App() {
       return;
     }
 
-    // Mix active song (custom upload or built-in music-box) cleanly into exported video
-    ambientAudio.start();
-    ambientAudio.restartCustomTrack();
+    // Synchronize audio cleanly to t=0 (pauses YouTube so heard & exported audio match)
+    const audioMode = await ambientAudio.beginExportAudio(STORY_TIMELINE);
+    setExportAudioMode(audioMode);
     setSoundOn(true);
     const audioStream = ambientAudio.getAudioStream();
     if (audioStream) {
@@ -345,14 +413,24 @@ export default function App() {
     let recorder: MediaRecorder;
     try {
       recorder = mimeType
-        ? new MediaRecorder(capture, { mimeType, videoBitsPerSecond: 4_500_000 })
-        : new MediaRecorder(capture, { videoBitsPerSecond: 4_500_000 });
+        ? new MediaRecorder(capture, {
+            mimeType,
+            videoBitsPerSecond: 4_500_000,
+            audioBitsPerSecond: 128_000,
+          })
+        : new MediaRecorder(capture, {
+            videoBitsPerSecond: 4_500_000,
+            audioBitsPerSecond: 128_000,
+          });
     } catch {
-      recorder = new MediaRecorder(capture);
+      ambientAudio.endExportAudio();
+      setExportError('Unable to start video recorder in this browser.');
+      return;
     }
 
     recordedChunksRef.current = [];
     exportCancelledRef.current = false;
+    exportStoppingRef.current = false;
     recorderRef.current = recorder;
 
     recorder.ondataavailable = (ev) => {
@@ -385,7 +463,7 @@ export default function App() {
       triggerDownload(url, filename);
     };
 
-    // Reset story to exact beginning and begin recording
+    // Reset story to exact beginning and begin recording locked to audio t=0
     if (exitTimerRef.current !== null) {
       window.clearTimeout(exitTimerRef.current);
       exitTimerRef.current = null;
@@ -925,30 +1003,37 @@ export default function App() {
       {/* Active Export Recording Progress Bar */}
       {isExporting && exportProgress && (
         <div className="pointer-events-none fixed inset-x-0 bottom-6 z-50 flex justify-center px-4">
-          <div className="liquid-glass pointer-events-auto flex w-full max-w-md items-center gap-4 rounded-2xl px-6 py-4">
-            <div className="min-w-0 flex-1 space-y-2">
-              <div className="text-role-meta flex items-center justify-between gap-2">
-                <span className="truncate font-medium text-white">
-                  Exporting · {exportProgress.label}
-                </span>
-                <span className="shrink-0 font-mono tabular-nums text-white/75">
-                  {exportProgress.percent}%
-                </span>
+          <div className="liquid-glass pointer-events-auto flex w-full max-w-md flex-col gap-2 rounded-2xl px-6 py-4">
+            <div className="flex items-center gap-4">
+              <div className="min-w-0 flex-1 space-y-2">
+                <div className="text-role-meta flex items-center justify-between gap-2">
+                  <span className="truncate font-medium text-white">
+                    Exporting · {exportProgress.label}
+                  </span>
+                  <span className="shrink-0 font-mono tabular-nums text-white/75">
+                    {exportProgress.percent}%
+                  </span>
+                </div>
+                <div className="h-1 w-full overflow-hidden rounded-full bg-white/15">
+                  <div
+                    className="h-full rounded-full bg-[#ef233c] transition-[width] duration-150"
+                    style={{ width: `${exportProgress.percent}%` }}
+                  />
+                </div>
               </div>
-              <div className="h-1 w-full overflow-hidden rounded-full bg-white/15">
-                <div
-                  className="h-full rounded-full bg-[#ef233c] transition-[width] duration-150"
-                  style={{ width: `${exportProgress.percent}%` }}
-                />
-              </div>
+              <button
+                type="button"
+                onClick={handleCancelExport}
+                className="text-role-meta h-10 shrink-0 cursor-pointer rounded-full border border-white/20 px-4 text-white/85 transition-colors hover:bg-white/10 hover:text-white"
+              >
+                Cancel
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={handleCancelExport}
-              className="text-role-meta h-10 shrink-0 cursor-pointer rounded-full border border-white/20 px-4 text-white/85 transition-colors hover:bg-white/10 hover:text-white"
-            >
-              Cancel
-            </button>
+            {exportAudioMode === 'score' && (
+              <p className="text-[11px] leading-snug text-white/55">
+                Recording with synced winter soundtrack (browsers cannot capture YouTube audio — upload an MP3 in Customize to export that exact song).
+              </p>
+            )}
           </div>
         </div>
       )}

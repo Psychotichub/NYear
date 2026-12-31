@@ -15,16 +15,16 @@ export interface ExportResult {
 export const EXPORT_WIDTH = 720;
 export const EXPORT_HEIGHT = 1280;
 
-// Calm, cinematic full-story timeline (seconds) matching the slow, smooth live UI animations
+// Calm, cinematic full-story timeline (seconds) matching the live site through the full final reveal
 export const STORY_TIMELINE: Array<{ phase: ScenePhase; duration: number; label: string }> = [
-  { phase: 'intro', duration: 4.5, label: 'Compiling title' },
+  { phase: 'intro', duration: 4.6, label: 'Compiling title' },
   { phase: 'envelope', duration: 3.8, label: 'Sealed envelope' },
   { phase: 'opening', duration: 2.2, label: 'Unlocking seal' },
-  { phase: 'letter', duration: 15.8, label: 'Coding letter' },
-  { phase: 'swirl', duration: 3.8, label: 'Weaving letter galaxy' },
-  { phase: 'galaxy', duration: 3.8, label: 'Love-letter galaxy' },
+  { phase: 'letter', duration: 16.4, label: 'Coding letter' },
+  { phase: 'swirl', duration: 3.9, label: 'Weaving letter galaxy' },
+  { phase: 'galaxy', duration: 4.0, label: 'Love-letter galaxy' },
   { phase: 'morph', duration: 2.9, label: 'Decoding matrix' },
-  { phase: 'portrait', duration: 6.2, label: 'Scanning portrait' },
+  { phase: 'portrait', duration: 8.2, label: 'Final portrait' },
 ];
 
 export const TOTAL_EXPORT_DURATION = STORY_TIMELINE.reduce((sum, s) => sum + s.duration, 0);
@@ -359,7 +359,7 @@ export function drawCompositeFrame(
 
   if (phase === 'letter') {
     const cardIn = easeOutCubic(Math.min(1, phaseElapsed / 0.95));
-    const exitT = phaseElapsed > 15.1 ? Math.min(1, (phaseElapsed - 15.1) / 0.65) : 0;
+    const exitT = phaseElapsed > 15.65 ? Math.min(1, (phaseElapsed - 15.65) / 0.65) : 0;
     const exitEase = exitT * exitT;
     const cardScale = 1 - exitEase * 0.16;
     const cardYOffset = (1 - cardIn) * 26 - exitEase * 22;
@@ -370,16 +370,29 @@ export function drawCompositeFrame(
     const innerW = cardW - padX * 2;
     const textW = innerW - gutterW;
 
-    ctx.font = '400 22px "DM Sans", sans-serif';
-    const paraBlocks = config.paragraphs.map((p) => wrapLines(ctx, p, textW));
-    const lineH = 36;
-    const paraGap = 22;
-    const totalProseH = paraBlocks.reduce(
-      (acc, lines, idx) => acc + lines.length * lineH + (idx > 0 ? paraGap : 0),
-      0,
-    );
+    const maxCardH = H - 210;
+    const chromeH = padY * 2 + 54 + 58 + 92;
+    let bodyFontSize = 22;
+    let lineH = 36;
+    let paraGap = 22;
+    let paraBlocks: string[][] = [];
+    let totalProseH = 0;
 
-    const cardH = Math.min(H - 210, padY * 2 + 54 + 58 + totalProseH + 92);
+    for (let attempt = 0; attempt < 4; attempt += 1) {
+      ctx.font = `400 ${bodyFontSize}px "DM Sans", sans-serif`;
+      paraBlocks = config.paragraphs.map((p) => wrapLines(ctx, p, textW));
+      totalProseH = paraBlocks.reduce(
+        (acc, lines, idx) => acc + lines.length * lineH + (idx > 0 ? paraGap : 0),
+        0,
+      );
+      if (chromeH + totalProseH <= maxCardH || bodyFontSize <= 16) break;
+      bodyFontSize -= 2;
+      lineH = Math.round(bodyFontSize * 1.56);
+      paraGap = Math.max(12, paraGap - 3);
+    }
+    const bodyFont = `400 ${bodyFontSize}px "DM Sans", sans-serif`;
+
+    const cardH = Math.min(maxCardH, chromeH + totalProseH);
     const cx = 36;
     const cy = (H - cardH) / 2 + cardYOffset;
 
@@ -528,7 +541,7 @@ export function drawCompositeFrame(
         pa,
         totalElapsed,
         pIdx === 0 ? '#ffffff' : 'rgba(218,218,226,0.92)',
-        '400 22px "DM Sans", sans-serif',
+        bodyFont,
         500 + pIdx * 47,
         true,
       );
@@ -740,10 +753,12 @@ export function drawCompositeFrame(
 
 export function pickSupportedMimeType(): { mimeType: string; ext: string } {
   const candidates = [
-    { mimeType: 'video/mp4;codecs=avc1.42E01E,mp4a.40.2', ext: 'mp4' },
-    { mimeType: 'video/mp4', ext: 'mp4' },
+    // VP9/VP8 + Opus WebM muxes audio + full trailing frames reliably across Chromium & Firefox
     { mimeType: 'video/webm;codecs=vp9,opus', ext: 'webm' },
     { mimeType: 'video/webm;codecs=vp8,opus', ext: 'webm' },
+    // Safari picks native H.264/AAC MP4
+    { mimeType: 'video/mp4;codecs=avc1.42E01E,mp4a.40.2', ext: 'mp4' },
+    { mimeType: 'video/mp4', ext: 'mp4' },
     { mimeType: 'video/webm', ext: 'webm' },
   ];
   for (const c of candidates) {

@@ -364,6 +364,7 @@ export function createNewYearScene(
     onSwirlComplete: () => void;
     onMorphComplete: () => void;
     onTriggerMorph: () => void;
+    onBeforeFrame?: (phase: ScenePhase, phaseElapsed: number) => void;
     onFrame?: (canvas: HTMLCanvasElement, phase: ScenePhase, phaseElapsed: number) => void;
   },
 ): SceneController {
@@ -1235,8 +1236,11 @@ if (uScan < 0.999) {
     if (disposed) return;
     const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
     lastTime = now;
-    const elapsed = (now - phaseStart) / 1000;
+    let elapsed = (now - phaseStart) / 1000;
     const total = now / 1000;
+
+    callbacks.onBeforeFrame?.(currentPhase, elapsed);
+    elapsed = (now - phaseStart) / 1000;
 
     smoothPointer.x = THREE.MathUtils.damp(smoothPointer.x, pointerNdc.x, 4.2, dt);
     smoothPointer.y = THREE.MathUtils.damp(smoothPointer.y, pointerNdc.y, 4.2, dt);

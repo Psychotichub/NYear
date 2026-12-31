@@ -76,6 +76,11 @@ class AmbientSoundEngine {
   private ytPlaying = false;
   private ytStatusListeners = new Set<(usingFallback: boolean) => void>();
 
+  // Export recording audio synchronization state
+  private exporting = false;
+  private exportMode: 'custom' | 'score' | null = null;
+  private exportNodes: Array<{ stop: (when?: number) => void; disconnect: () => void }> = [];
+
   // Delicate F#maj9 / D#m7 dreamy midnight arpeggio frequencies (fallback only)
   private readonly sequence = [
     369.99, 440.0, 554.37, 659.25,
@@ -461,6 +466,239 @@ class AmbientSoundEngine {
     return this.mediaDest ? this.mediaDest.stream : null;
   }
 
+  /**
+   * Synchronizes audio precisely to t=0 for video export.
+   * - If the user uploaded a local song: pauses YouTube, seeks to 0:00, awaits readiness,
+   *   and routes that exact track into the MediaRecorder stream.
+   * - Otherwise (default YouTube music): pauses YouTube so live & exported audio match,
+   *   and schedules a sample-accurate winter music-box & pad soundtrack locked to every phase.
+   */
+  public async beginExportAudio(
+    timeline: Array<{ phase: string; duration: number }>,
+  ): Promise<'custom' | 'score'> {
+    this.stopExportNodes();
+    this.stopSynthLoop();
+    this.pauseYouTube();
+    this.exporting = true;
+    this.userMuted = false;
+    this.enabled = true;
+
+    const ctx = this.ensureContext();
+    if (!ctx || !this.masterGain) {
+      this.exportMode = 'score';
+      return 'score';
+    }
+
+    if (ctx.state === 'suspended') {
+      try {
+        await ctx.resume();
+      } catch {
+        // Proceed gracefully even if resume throws
+      }
+    }
+
+    const now = ctx.currentTime;
+    this.masterGain.gain.cancelScheduledValues(now);
+    this.masterGain.gain.setValueAtTime(0.9, now);
+
+    if (this.customTrackUrl) {
+      this.exportMode = 'custom';
+      const el = this.ensureCustomChain(ctx);
+      if (el) {
+        if (el.src !== this.customTrackUrl) {
+          el.src = this.customTrackUrl;
+        }
+        el.pause();
+        await new Promise<void>((resolve) => {
+          let done = false;
+          const finish = () => {
+            if (done) return;
+            done = true;
+            window.clearTimeout(timer);
+            resolve();
+          };
+          const timer = window.setTimeout(finish, 260);
+          el.addEventListener('seeked', finish, { once: true });
+          try {
+            el.currentTime = 0;
+          } catch {
+            finish();
+          }
+        });
+        try {
+          await el.play();
+        } catch {
+          // Ignore autoplay rejection; fallback stream still remains attached
+        }
+      }
+      return 'custom';
+    }
+
+    this.exportMode = 'score';
+    this.scheduleExportScore(ctx, timeline, now + 0.04);
+    return 'score';
+  }
+
+  public endExportAudio(): void {
+    this.stopExportNodes();
+    this.exporting = false;
+    this.exportMode = null;
+
+    if (this.customTrackUrl) {
+      return;
+    }
+
+    if (!this.userMuted && this.enabled) {
+      if (this.ctx && this.masterGain) {
+        const now = this.ctx.currentTime;
+        this.masterGain.gain.cancelScheduledValues(now);
+        this.masterGain.gain.setTargetAtTime(this.ytFailed ? 0.34 : 0.0001, now, 0.25);
+      }
+      if (!this.ytFailed) {
+        this.playYouTube();
+      } else if (this.ctx?.state === 'running') {
+        this.activateAudioEnginePlayback();
+      }
+    }
+  }
+
+  private stopExportNodes(): void {
+    for (const node of this.exportNodes) {
+      try {
+        node.stop();
+      } catch {
+        // Already stopped
+      }
+      try {
+        node.disconnect();
+      } catch {
+        // Already disconnected
+      }
+    }
+    this.exportNodes = [];
+  }
+
+  private scheduleExportNote(
+    ctx: AudioContext,
+    freq: number,
+    start: number,
+    peak: number,
+    duration: number,
+    kind: 'bell' | 'pad' | 'bass',
+  ): void {
+    if (!this.masterGain) return;
+    const osc = ctx.createOscillator();
+    const env = ctx.createGain();
+    let harmonic: OscillatorNode | null = null;
+    let hGain: GainNode | null = null;
+    let filter: BiquadFilterNode | null = null;
+
+    if (kind === 'bell') {
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, start);
+      harmonic = ctx.createOscillator();
+      harmonic.type = 'triangle';
+      harmonic.frequency.setValueAtTime(freq * 2, start);
+      hGain = ctx.createGain();
+      hGain.gain.value = 0.14;
+
+      env.gain.setValueAtTime(0.0001, start);
+      env.gain.exponentialRampToValueAtTime(peak, start + 0.03);
+      env.gain.exponentialRampToValueAtTime(0.0001, start + duration);
+
+      osc.connect(env);
+      harmonic.connect(hGain);
+      hGain.connect(env);
+      env.connect(this.masterGain);
+
+      osc.start(start);
+      harmonic.start(start);
+      osc.stop(start + duration + 0.05);
+      harmonic.stop(start + duration + 0.05);
+      this.exportNodes.push(osc, harmonic);
+    } else {
+      osc.type = kind === 'bass' ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(freq, start);
+      filter = ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(kind === 'bass' ? 320 : 680, start);
+
+      env.gain.setValueAtTime(0.0001, start);
+      env.gain.linearRampToValueAtTime(peak, start + Math.min(0.65, duration * 0.25));
+      env.gain.exponentialRampToValueAtTime(0.0001, start + duration);
+
+      osc.connect(filter);
+      filter.connect(env);
+      env.connect(this.masterGain);
+
+      osc.start(start);
+      osc.stop(start + duration + 0.08);
+      this.exportNodes.push(osc);
+    }
+  }
+
+  private scheduleExportScore(
+    ctx: AudioContext,
+    timeline: Array<{ phase: string; duration: number }>,
+    t0: number,
+  ): void {
+    const total = timeline.reduce((sum, s) => sum + s.duration, 0);
+    // Warm F#maj9 -> D#m7 -> Emaj9 -> Dmaj9 winter progression
+    const chords = [
+      [184.99, 277.18, 369.99, 440.0, 554.37, 659.25],
+      [155.56, 233.08, 311.13, 369.99, 493.88, 554.37],
+      [164.81, 246.94, 329.63, 415.3, 493.88, 659.25],
+      [146.83, 220.0, 293.66, 369.99, 440.0, 554.37],
+    ];
+
+    const beat = 0.72;
+    let t = 0;
+    let stepIdx = 0;
+    while (t < total - 1.4) {
+      const chord = chords[Math.floor(stepIdx / 4) % chords.length];
+      if (stepIdx % 4 === 0) {
+        const padDur = Math.min(4 * beat + 0.9, total - t);
+        this.scheduleExportNote(ctx, chord[0], t0 + t, 0.06, padDur, 'bass');
+        this.scheduleExportNote(ctx, chord[1], t0 + t, 0.045, padDur, 'pad');
+        this.scheduleExportNote(ctx, chord[2], t0 + t, 0.036, padDur, 'pad');
+      }
+      const melFreq = chord[2 + (stepIdx % 4)];
+      const bellDur = Math.min(2.15, total - t);
+      this.scheduleExportNote(ctx, melFreq, t0 + t, 0.11, bellDur, 'bell');
+      t += beat;
+      stepIdx += 1;
+    }
+
+    // Phase-locked transition cues synced to exact storyboard timestamps
+    let acc = 0;
+    for (const seg of timeline) {
+      const segStart = t0 + acc;
+      if (seg.phase === 'opening') {
+        [440, 554.37, 659.25, 880].forEach((f, i) =>
+          this.scheduleExportNote(ctx, f, segStart + i * 0.09, 0.15, 2.0, 'bell'),
+        );
+      } else if (seg.phase === 'swirl') {
+        [369.99, 493.88, 659.25, 739.99, 987.77].forEach((f, i) =>
+          this.scheduleExportNote(ctx, f, segStart + i * 0.08, 0.16, 2.5, 'bell'),
+        );
+      } else if (seg.phase === 'morph') {
+        [329.63, 440, 554.37, 659.25, 880, 1108.73].forEach((f, i) =>
+          this.scheduleExportNote(ctx, f, segStart + i * 0.09, 0.15, 2.8, 'bell'),
+        );
+      } else if (seg.phase === 'portrait') {
+        // Luminous resolving chord held gently through the final moment
+        const holdDur = Math.max(2.6, seg.duration - 0.15);
+        this.scheduleExportNote(ctx, 184.99, segStart + 0.1, 0.08, holdDur, 'bass');
+        this.scheduleExportNote(ctx, 277.18, segStart + 0.1, 0.055, holdDur, 'pad');
+        this.scheduleExportNote(ctx, 369.99, segStart + 0.1, 0.05, holdDur, 'pad');
+        [554.37, 659.25, 739.99, 1108.73].forEach((f, i) =>
+          this.scheduleExportNote(ctx, f, segStart + 0.35 + i * 0.14, 0.13, Math.max(2.2, holdDur - 0.4), 'bell'),
+        );
+      }
+      acc += seg.duration;
+    }
+  }
+
   public isEnabled(): boolean {
     return this.enabled;
   }
@@ -557,7 +795,7 @@ class AmbientSoundEngine {
   }
 
   public playChime(type: 'open' | 'burst' | 'reveal'): void {
-    if (!this.enabled || this.userMuted) return;
+    if (!this.enabled || this.userMuted || this.exporting) return;
     const ctx = this.ensureContext();
     if (!ctx || !this.masterGain) return;
 
