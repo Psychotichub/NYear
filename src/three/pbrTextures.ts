@@ -12,6 +12,12 @@ export interface PbrTextureSet {
   glassRippleNormal: THREE.CanvasTexture;
   obsidianAlbedo: THREE.CanvasTexture;
   obsidianNormal: THREE.CanvasTexture;
+  knurlNormal: THREE.CanvasTexture;
+  knurlRoughness: THREE.CanvasTexture;
+  emissiveFiligree: THREE.CanvasTexture;
+  stageAlbedo: THREE.CanvasTexture;
+  stageNormal: THREE.CanvasTexture;
+  stageRoughness: THREE.CanvasTexture;
   sparkSprite: THREE.CanvasTexture;
   contactShadow: THREE.CanvasTexture;
   dispose: () => void;
@@ -261,6 +267,106 @@ export function createPbrTextureSet(renderer: THREE.WebGLRenderer): PbrTextureSe
   const contactShadow = new THREE.CanvasTexture(shCanvas);
   contactShadow.needsUpdate = true;
 
+  // 8. Procedural diamond-knurled micro-relief PBR set (lock cylinder, hinge knuckles, collars)
+  const knurlH = new Float32Array(size * size);
+  const knurlRoughCanvas = document.createElement('canvas');
+  knurlRoughCanvas.width = size;
+  knurlRoughCanvas.height = size;
+  const krCtx = knurlRoughCanvas.getContext('2d')!;
+  const krImg = krCtx.createImageData(size, size);
+  for (let y = 0; y < size; y += 1) {
+    for (let x = 0; x < size; x += 1) {
+      const a = Math.sin(((x + y) / size) * Math.PI * 36);
+      const b = Math.sin(((x - y) / size) * Math.PI * 36);
+      const h = 0.5 + 0.5 * Math.min(a, b);
+      knurlH[y * size + x] = h;
+      const idx = (y * size + x) * 4;
+      const rough = Math.round(52 + (1 - h) * 110);
+      krImg.data[idx] = rough;
+      krImg.data[idx + 1] = rough;
+      krImg.data[idx + 2] = rough;
+      krImg.data[idx + 3] = 255;
+    }
+  }
+  krCtx.putImageData(krImg, 0, 0);
+  const knurlNormalCanvas = heightToNormalCanvas(knurlH, size, 4.2);
+
+  // 9. Procedural emissive ruby filigree light-vein texture (chamber backplate & trim accents)
+  const filCanvas = document.createElement('canvas');
+  filCanvas.width = size;
+  filCanvas.height = size;
+  const fCtx = filCanvas.getContext('2d')!;
+  fCtx.fillStyle = '#090103';
+  fCtx.fillRect(0, 0, size, size);
+
+  fCtx.strokeStyle = 'rgba(255, 42, 82, 0.72)';
+  fCtx.lineWidth = 2;
+  for (let i = 0; i < 8; i += 1) {
+    const r = 24 + i * 22;
+    fCtx.globalAlpha = 0.25 + (1 - i / 8) * 0.55;
+    fCtx.beginPath();
+    fCtx.arc(size / 2, size * 0.58, r, 0, Math.PI * 2);
+    fCtx.stroke();
+  }
+  fCtx.globalAlpha = 0.5;
+  for (let i = 0; i < 12; i += 1) {
+    const ang = (Math.PI * 2 * i) / 12;
+    fCtx.beginPath();
+    fCtx.moveTo(size / 2 + Math.cos(ang) * 20, size * 0.58 + Math.sin(ang) * 20);
+    fCtx.lineTo(size / 2 + Math.cos(ang) * 140, size * 0.58 + Math.sin(ang) * 140);
+    fCtx.stroke();
+  }
+  fCtx.globalAlpha = 0.9;
+  const coreGlow = fCtx.createRadialGradient(size / 2, size * 0.58, 4, size / 2, size * 0.58, 96);
+  coreGlow.addColorStop(0, 'rgba(255, 196, 208, 0.92)');
+  coreGlow.addColorStop(0.32, 'rgba(255, 24, 68, 0.65)');
+  coreGlow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  fCtx.fillStyle = coreGlow;
+  fCtx.fillRect(0, 0, size, size);
+
+  // 10. Procedural dark brushed obsidian-slate architectural floor stage PBR set (shadow receiver)
+  const stageH = new Float32Array(size * size);
+  const stageAlbedoCanvas = document.createElement('canvas');
+  stageAlbedoCanvas.width = size;
+  stageAlbedoCanvas.height = size;
+  const saCtx = stageAlbedoCanvas.getContext('2d')!;
+  const saImg = saCtx.createImageData(size, size);
+
+  const stageRoughCanvas = document.createElement('canvas');
+  stageRoughCanvas.width = size;
+  stageRoughCanvas.height = size;
+  const srCtx = stageRoughCanvas.getContext('2d')!;
+  const srImg = srCtx.createImageData(size, size);
+
+  for (let y = 0; y < size; y += 1) {
+    for (let x = 0; x < size; x += 1) {
+      const dx = x / size - 0.5;
+      const dy = y / size - 0.5;
+      const rad = Math.hypot(dx, dy) * 2;
+      const ring = Math.sin(rad * Math.PI * 24) * 0.16;
+      const grain =
+        Math.sin((x / size) * Math.PI * 10 + Math.cos((y / size) * Math.PI * 8) * 1.4) * 0.14 +
+        (rand() - 0.5) * 0.16;
+      const h = 0.5 + ring + grain;
+      stageH[y * size + x] = h;
+      const idx = (y * size + x) * 4;
+      const base = Math.round(18 + h * 26);
+      saImg.data[idx] = base;
+      saImg.data[idx + 1] = base;
+      saImg.data[idx + 2] = base + 5;
+      saImg.data[idx + 3] = 255;
+
+      const rough = Math.round(110 + (1 - Math.max(0, Math.min(1, h))) * 95);
+      srImg.data[idx] = rough;
+      srImg.data[idx + 1] = rough;
+      srImg.data[idx + 2] = rough;
+      srImg.data[idx + 3] = 255;
+    }
+  }
+  saCtx.putImageData(saImg, 0, 0);
+  srCtx.putImageData(srImg, 0, 0);
+  const stageNormalCanvas = heightToNormalCanvas(stageH, size, 2.8);
+
   const set: PbrTextureSet = {
     paperAlbedo: configureTexture(paperAlbedoCanvas, true, maxAniso, 2),
     paperNormal: configureTexture(paperNormalCanvas, false, maxAniso, 2),
@@ -273,6 +379,12 @@ export function createPbrTextureSet(renderer: THREE.WebGLRenderer): PbrTextureSe
     glassRippleNormal: configureTexture(glassRippleNormalCanvas, false, maxAniso, 1),
     obsidianAlbedo: configureTexture(obsidianAlbedoCanvas, true, maxAniso, 1),
     obsidianNormal: configureTexture(obsidianNormalCanvas, false, maxAniso, 1),
+    knurlNormal: configureTexture(knurlNormalCanvas, false, maxAniso, 2),
+    knurlRoughness: configureTexture(knurlRoughCanvas, false, maxAniso, 2),
+    emissiveFiligree: configureTexture(filCanvas, true, maxAniso, 1),
+    stageAlbedo: configureTexture(stageAlbedoCanvas, true, maxAniso, 1),
+    stageNormal: configureTexture(stageNormalCanvas, false, maxAniso, 1),
+    stageRoughness: configureTexture(stageRoughCanvas, false, maxAniso, 1),
     sparkSprite,
     contactShadow,
     dispose: () => {

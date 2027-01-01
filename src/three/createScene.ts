@@ -425,16 +425,16 @@ export function createNewYearScene(
   const keyLight = new THREE.DirectionalLight(0xffffff, 2.75);
   keyLight.position.set(3.8, 4.8, 5.4);
   keyLight.castShadow = !isSoftwareGl;
-  keyLight.shadow.mapSize.set(1024, 1024);
+  keyLight.shadow.mapSize.set(isSoftwareGl ? 1024 : 2048, isSoftwareGl ? 1024 : 2048);
   keyLight.shadow.camera.near = 1;
-  keyLight.shadow.camera.far = 18;
-  const sd = 4.6;
+  keyLight.shadow.camera.far = 16;
+  const sd = 3.6;
   keyLight.shadow.camera.left = -sd;
   keyLight.shadow.camera.right = sd;
   keyLight.shadow.camera.top = sd;
   keyLight.shadow.camera.bottom = -sd;
-  keyLight.shadow.bias = -0.0005;
-  keyLight.shadow.normalBias = 0.02;
+  keyLight.shadow.bias = -0.0004;
+  keyLight.shadow.normalBias = 0.025;
   scene.add(keyLight);
 
   // Dramatic crimson rim light carving metallic & layered liquid-glass edges
@@ -1191,10 +1191,11 @@ if (uScan < 0.999) {
   const onResize = () => {
     const w = Math.max(container.clientWidth, 1);
     const h = Math.max(container.clientHeight, 1);
+    const pr = isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
+    renderer.setPixelRatio(pr);
     renderer.setSize(w, h);
-    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
   };
   window.addEventListener('resize', onResize);
 
@@ -1410,7 +1411,7 @@ if (uScan < 0.999) {
 
       // Interior ruby light blooms softly when the heavy door swings open
       const targetInteriorGlow =
-        currentPhase === 'opening' || currentPhase === 'letter' ? 4.4 : 0.9;
+        currentPhase === 'opening' || currentPhase === 'letter' ? 3.2 : 0.75;
       interiorLight.intensity = THREE.MathUtils.damp(
         interiorLight.intensity,
         targetInteriorGlow,
@@ -1450,8 +1451,8 @@ if (uScan < 0.999) {
         waxSealGroup.scale.setScalar(
           THREE.MathUtils.damp(waxSealGroup.scale.x, targetHeartScale, 12, dt),
         );
-        heartMaterial.emissiveIntensity = (hoveredEnvelope ? 1.05 : 0.45) + pulse * 5.2;
-        heartLight.intensity = (hoveredEnvelope ? 2.6 : 1.25) + pulse * 9.5;
+        heartMaterial.emissiveIntensity = (hoveredEnvelope ? 0.45 : 0.2) + pulse * 2.2;
+        heartLight.intensity = (hoveredEnvelope ? 1.8 : 0.9) + pulse * 5.0;
         monogramHandle?.setReveal(easeInOutCubic(Math.min(1, Math.max(0, (elapsed - 0.15) / 1.15))));
         envNameHandle?.setReveal(easeInOutCubic(Math.min(1, Math.max(0, (elapsed - 0.45) / 2.35))));
       } else {

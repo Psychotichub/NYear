@@ -14,6 +14,8 @@ export interface MaterialLibrary {
   brushedObsidian: THREE.MeshPhysicalMaterial;
   pianoObsidian: THREE.MeshPhysicalMaterial;
   anodizedCrimson: THREE.MeshPhysicalMaterial;
+  knurledChrome: THREE.MeshPhysicalMaterial;
+  obsidianStage: THREE.MeshPhysicalMaterial;
   crystalSnow: THREE.MeshPhysicalMaterial;
   dispose: () => void;
 }
@@ -117,7 +119,7 @@ export function createMaterialLibrary(
   const crimsonSilk = new THREE.MeshPhysicalMaterial({
     color: new THREE.Color('#9e0b22'),
     emissive: new THREE.Color('#3d030d'),
-    emissiveIntensity: 0.65,
+    emissiveIntensity: 0.22,
     roughness: 0.42,
     metalness: 0.16,
     sheen: 1.0,
@@ -141,7 +143,7 @@ export function createMaterialLibrary(
     sheen: 0.3,
     sheenColor: new THREE.Color('#ff4d6d'),
     emissive: new THREE.Color('#280209'),
-    emissiveIntensity: 0.4,
+    emissiveIntensity: 0.18,
     envMapIntensity: 1.25,
   });
 
@@ -155,34 +157,38 @@ export function createMaterialLibrary(
     normalMap: textures.metalNormal,
     normalScale: new THREE.Vector2(0.12, 0.12),
     emissive: new THREE.Color('#5a0414'),
-    emissiveIntensity: 0.55,
+    emissiveIntensity: 0.22,
     envMapIntensity: 1.6,
   });
 
   // 9. Anisotropic brushed silver-chrome metal (monogram, frame rivets, flutes)
   const brushedChrome = new THREE.MeshPhysicalMaterial({
     color: new THREE.Color('#f4f4f6'),
-    metalness: 0.95,
-    roughness: 0.18,
+    metalness: 0.96,
+    roughness: 0.16,
     roughnessMap: textures.metalRoughness,
     normalMap: textures.metalNormal,
-    normalScale: new THREE.Vector2(0.28, 0.28),
-    clearcoat: 0.8,
-    clearcoatRoughness: 0.08,
-    envMapIntensity: 1.65,
+    normalScale: new THREE.Vector2(0.32, 0.32),
+    anisotropy: 0.85,
+    anisotropyRotation: 0.25,
+    clearcoat: 0.85,
+    clearcoatRoughness: 0.06,
+    envMapIntensity: 1.75,
   });
 
   // 10. Brushed matte black anodized obsidian metal (frame backing, contrast trims)
   const brushedObsidian = new THREE.MeshPhysicalMaterial({
     color: new THREE.Color('#18181b'),
-    metalness: 0.86,
-    roughness: 0.32,
+    metalness: 0.88,
+    roughness: 0.34,
     roughnessMap: textures.metalRoughness,
     normalMap: textures.metalNormal,
-    normalScale: new THREE.Vector2(0.32, 0.32),
+    normalScale: new THREE.Vector2(0.36, 0.36),
+    anisotropy: 0.72,
+    anisotropyRotation: Math.PI / 2,
     clearcoat: 0.45,
     clearcoatRoughness: 0.22,
-    envMapIntensity: 1.35,
+    envMapIntensity: 1.4,
   });
 
   // 11. Deep glossy piano-black automotive clearcoat lacquer (letterbox shell & arched roof)
@@ -203,19 +209,47 @@ export function createMaterialLibrary(
   // 12. Brushed anodized metallic crimson (letterbox flag, side flutes, inner trim)
   const anodizedCrimson = new THREE.MeshPhysicalMaterial({
     color: new THREE.Color('#cc1032'),
-    metalness: 0.82,
+    metalness: 0.84,
     roughness: 0.2,
     roughnessMap: textures.metalRoughness,
     normalMap: textures.metalNormal,
-    normalScale: new THREE.Vector2(0.24, 0.24),
+    normalScale: new THREE.Vector2(0.26, 0.26),
+    anisotropy: 0.8,
     clearcoat: 1.0,
     clearcoatRoughness: 0.05,
-    emissive: new THREE.Color('#3b030c'),
-    emissiveIntensity: 0.35,
+    emissive: new THREE.Color('#4a0410'),
+    emissiveIntensity: 0.18,
+    envMapIntensity: 1.9,
+  });
+
+  // 13. Diamond-knurled precision chrome (lock cylinder, hinge knuckles, pedestal collars)
+  const knurledChrome = new THREE.MeshPhysicalMaterial({
+    color: new THREE.Color('#f0f1f4'),
+    metalness: 0.96,
+    roughness: 0.24,
+    roughnessMap: textures.knurlRoughness,
+    normalMap: textures.knurlNormal,
+    normalScale: new THREE.Vector2(0.85, 0.85),
+    clearcoat: 0.65,
+    clearcoatRoughness: 0.14,
     envMapIntensity: 1.85,
   });
 
-  // 13. Liquid-glass faceted crystal snowflakes
+  // 14. Tactile brushed dark obsidian-slate stage disc receiving soft cast shadows
+  const obsidianStage = new THREE.MeshPhysicalMaterial({
+    color: new THREE.Color('#282830'),
+    map: textures.stageAlbedo,
+    normalMap: textures.stageNormal,
+    normalScale: new THREE.Vector2(0.55, 0.55),
+    roughnessMap: textures.stageRoughness,
+    roughness: 0.58,
+    metalness: 0.22,
+    clearcoat: 0.24,
+    clearcoatRoughness: 0.42,
+    envMapIntensity: 0.95,
+  });
+
+  // 17. Liquid-glass faceted crystal snowflakes
   const crystalSnow = new THREE.MeshPhysicalMaterial({
     color: new THREE.Color('#ffffff'),
     metalness: 0.12,
@@ -243,6 +277,8 @@ export function createMaterialLibrary(
     brushedObsidian,
     pianoObsidian,
     anodizedCrimson,
+    knurledChrome,
+    obsidianStage,
     crystalSnow,
     dispose: () => {
       Object.values(lib).forEach((val) => {
